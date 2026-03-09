@@ -1,0 +1,62 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: roti-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: roti_shop
+      MYSQL_USER: roti_user
+      MYSQL_PASSWORD: roti_password
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - roti-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin
+    container_name: roti-phpmyadmin
+    restart: always
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+      MYSQL_ROOT_PASSWORD: root_password
+    ports:
+      - "8888:80"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - roti-network
+
+  nextapp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: roti-nextapp
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: "mysql://roti_user:roti_password@mysql:3306/roti_shop"
+      NEXTAUTH_SECRET: "super-secret-key-for-roti-shop-2024"
+      NEXTAUTH_URL: "http://localhost:3000"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - roti-network
+
+volumes:
+  mysql_data:
+
+networks:
+  roti-network:
+    driver: bridge

@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum CategoryType {
+  DRINK
+  ROTI
+}
+
+enum OrderStatus {
+  PENDING
+  PREPARING
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  TRANSFER
+  CASH
+}
+
+enum PaymentStatus {
+  UNPAID
+  PENDING_VERIFICATION
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum ToppingApplicable {
+  DRINK
+  ROTI
+  ALL
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  orders Order[]
+  cart   Cart?
+
+  @@map("users")
+}
+
+model Category {
+  id        Int          @id @default(autoincrement())
+  name      String
+  slug      String       @unique
+  type      CategoryType
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          Int      @id @default(autoincrement())
+  name        String
+  slug        String   @unique
+  description String?  @db.Text
+  price       Float
+  imageUrl    String?  @db.Text
+  stock       Int      @default(0)
+  isAvailable Boolean  @default(true)
+  categoryId  Int
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  category        Category              @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems      OrderItem[]
+  cartItems       CartItem[]
+  optionGroups    ProductOptionGroup[]
+  allowedToppings ProductAllowedTopping[]
+
+  @@map("products")
+}
+
+// ========== Product Options (for DRINK) ==========
+
+model ProductOptionGroup {
+  id        Int      @id @default(autoincrement())
+  productId Int
+  name      String   // e.g. "ขนาด", "ความหวาน", "ประเภท"
+  required  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  product Product              @relation(fields: [productId], references: [id], onDelete: Cascade)
+  values  ProductOptionValue[]
+
+  @@map("product_option_groups")
+}
+
+model ProductOptionValue {
+  id        Int    @id @default(autoincrement())
+  groupId   Int
+  label     String // e.g. "เล็ก", "กลาง", "ใหญ่"
+  priceAdd  Float  @default(0) // extra price
+
+  group           ProductOptionGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  cartItemOptions CartItemOption[]
+
+  @@map("product_option_values")
+}
+
+// ========== Toppings ==========
+
+model Topping {
+  id           Int                @id @default(autoincrement())
+  name         String
+  slug         String             @unique
+  price        Float
+  isAvailable  Boolean            @default(true)
+  applicableTo ToppingApplicable  @default(ALL)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  allowedProducts ProductAllowedTopping[]
+  cartItemToppings CartItemTopping[]
+
+  @@map("toppings")
+}
+
+model ProductAllowedTopping {
+  id        Int @id @default(autoincrement())
+  productId Int
+  toppingId Int
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  topping Topping @relation(fields: [toppingId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, toppingId])
+  @@map("product_allowed_toppings")
+}
+
+// ========== Cart ==========
+
+model Cart {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items CartItem[]
+
+  @@map("carts")
+}
+
+model CartItem {
+  id        Int    @id @default(autoincrement())
+  cartId    Int
+  productId Int
+  quantity  Int    @default(1)
+  unitPrice Float  @default(0)
+  note      String? @db.Text
+
+  cart     Cart             @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  product  Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  options  CartItemOption[]
+  toppings CartItemTopping[]
+
+  @@map("cart_items")
+}
+
+model CartItemOption {
+  id           Int @id @default(autoincrement())
+  cartItemId   Int
+  optionValueId Int
+
+  cartItem    CartItem           @relation(fields: [cartItemId], references: [id], onDelete: Cascade)
+  optionValue ProductOptionValue @relation(fields: [optionValueId], references: [id], onDelete: Cascade)
+
+  @@unique([cartItemId, optionValueId])
+  @@map("cart_item_options")
+}
+
+model CartItemTopping {
+  id         Int @id @default(autoincrement())
+  cartItemId Int
+  toppingId  Int
+
+  cartItem CartItem @relation(fields: [cartItemId], references: [id], onDelete: Cascade)
+  topping  Topping  @relation(fields: [toppingId], references: [id], onDelete: Cascade)
+
+  @@unique([cartItemId, toppingId])
+  @@map("cart_item_toppings")
+}
+
+// ========== Orders ==========
+
+model Order {
+  id              Int            @id @default(autoincrement())
+  userId          Int
+  totalAmount     Float
+  status          OrderStatus    @default(PENDING)
+  paymentMethod   PaymentMethod  @default(CASH)
+  paymentStatus   PaymentStatus  @default(UNPAID)
+  paymentProofUrl String?        @db.Text
+  paymentNote     String?        @db.Text
+  paidAt          DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user  User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items OrderItem[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id               Int    @id @default(autoincrement())
+  orderId          Int
+  productId        Int
+  quantity         Int
+  price            Float
+  unitPrice        Float  @default(0)
+  subtotal         Float  @default(0)
+  optionsSnapshot  String? @db.Text // JSON snapshot
+  toppingsSnapshot String? @db.Text // JSON snapshot
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("order_items")
+}
